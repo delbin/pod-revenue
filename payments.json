@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-01T02:16:42Z",
+  "generatedAt": "2026-12-01T19:24:41Z",
   "endpoint": "0x0009b5e129cbc8d731ba23d99e876faf517c257d",
-  "scannedTo": 64504934,
+  "scannedTo": 64813213,
   "coverage": "indexer for blocks <= 53366534, chain scan after",
   "payments": [
     {
