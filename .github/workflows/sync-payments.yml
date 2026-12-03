@@ -26,14 +26,20 @@ jobs:
       - name: Scan for new APICreditsPurchased events on the POD Gate contract
         run: python3 scripts/sync-payments.py
 
-      - name: Commit if a payment landed
+      - name: Commit if anything changed
         run: |
-          if [ -n "$(git status --porcelain payments.json)" ]; then
-            git config user.name 'pod-gate-bot'
-            git config user.email 'pod-gate-bot@users.noreply.github.com'
-            git add payments.json
-            git commit -m "sync: new payment(s) from Base"
-            git push
-          else
+          if [ -z "$(git status --porcelain payments.json)" ]; then
             echo "no change"
+            exit 0
           fi
+          git config user.name 'pod-gate-bot'
+          git config user.email 'pod-gate-bot@users.noreply.github.com'
+          git add payments.json
+          # The script also commits checkpoint-only advances; say which one this is.
+          if git diff --cached -U0 payments.json | grep -q '^+.*"hash"'; then
+            msg="sync: new payment(s) from Base"
+          else
+            msg="sync: advance checkpoint to block $(python3 -c 'import json;print(json.load(open("payments.json"))["scannedTo"])')"
+          fi
+          git commit -m "$msg"
+          git push
