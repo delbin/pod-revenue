@@ -21,7 +21,7 @@ transactions around 1 Nov while the chain kept receiving payments). An earlier b
 
 | Data | Source | Refresh |
 |---|---|---|
-| Payments | `payments.json` — scanned directly from Base logs | every 15 min (workflow) |
+| Payments | `payments.json` — scanned directly from Base logs | GitHub's schedule: nominally every 5 min, in practice every few hours |
 | USD prices | CoinGecko `simple/price` | every 60s in-browser |
 | Confirmations | public Base RPC (`eth_blockNumber`, receipts) | every 60s in-browser |
 | Indexer rows | Blockscout `/logs` (merged in, may lag or be ahead) | every 60s in-browser |
@@ -32,10 +32,22 @@ hash), and sorts by block — so a lagging indexer can never hide a payment.
 
 ### Keeping it current
 
-`.github/workflows/sync-payments.yml` runs `scripts/sync-payments.py` every 15 minutes. It
-scans from `scannedTo + 1` to head in 1000-block chunks (public RPCs cap `eth_getLogs` at
-1000 blocks), appends any new `APICreditsPurchased` events with their block timestamps, and
-commits only when something new landed. Pages then rebuilds.
+`.github/workflows/sync-payments.yml` asks GitHub to run `scripts/sync-payments.py` every 5
+minutes. GitHub does not honour that on a quiet public repo — the runs land every few hours
+(measured median ≈ 8h, occasionally a day apart), all successful, so "last run was 5h ago" is
+normal, not a fault. The page judges the heartbeat against that measured cadence rather than
+the cron line, and shows how far the checkpoint trails head.
+
+The script scans from `scannedTo + 1` to head in 1000-block chunks (public RPCs cap
+`eth_getLogs` at 1000 blocks), appends any new `APICreditsPurchased` events with their block
+timestamps, and commits when a payment landed, a timestamp needed backfilling, or the
+checkpoint fell more than 50k blocks behind (otherwise a quiet period would grow the scan
+window forever). A run stops after 150s and commits what it covered, so it always finishes
+before the next one is due; the next run resumes from the checkpoint. Pages then rebuilds.
+
+If you need real 5-minute freshness, the schedule has to live outside GitHub — a Cloudflare
+Worker cron or any external timer calling `workflow_dispatch` (`POST /repos/{owner}/{repo}/actions/workflows/sync-payments.yml/dispatches`)
+with a token.
 
 To refresh manually: **Actions → Sync payments → Run workflow**, or locally:
 

@@ -28,10 +28,14 @@ const COINGECKO = 'https://api.coingecko.com/api/v3';
 const TOPIC_BUY = '0x93ece0a7f4cba426dcb3c786e68fb5fd9ce335d154c103376e160ab0dd00379f';
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-const REFRESH_MS = 5 * 60_000;      // page refresh + price cache + sync cadence
+const REFRESH_MS = 5 * 60_000;      // page refresh + price cache
 const PRICE_TTL_MS = REFRESH_MS;
-const SYNC_STALE_MS = 20 * 60_000;  // warn if the workflow has not succeeded in this long
-const REPO_API = 'https://api.github.com/repos/delbin/pod-revenue/actions/workflows/sync-payments.yml/runs?per_page=1';
+// GitHub does not honour a `*/5` schedule on a repo this quiet — it fires the workflow every
+// few hours, sometimes not for a day. Judge the heartbeat against the cadence it actually
+// achieves (median gap of the last runs), not the nominal one, or a healthy sync reads broken.
+const SYNC_STALE_FLOOR_MS = 45 * 60_000;
+const SYNC_STALE_FACTOR = 2.5;
+const REPO_API = 'https://api.github.com/repos/delbin/pod-revenue/actions/workflows/sync-payments.yml/runs?per_page=10';
 const KEY_PRICES = 'podgate.prices.v2';
 const KEY_PAYMENTS = 'podgate.payments.v2';
 const KEY_META = 'podgate.meta.v2';
@@ -86,6 +90,8 @@ function fmtDate(iso) {
     time: `${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })} UTC`,
   };
 }
+
+const hoursText = (ms) => (ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)}h` : `${Math.round(ms / 60_000)}m`);
 
 const refreshLabel = () => (REFRESH_MS >= 60_000 ? `every ${Math.round(REFRESH_MS / 60_000)} min` : `every ${Math.round(REFRESH_MS / 1000)}s`);
 
@@ -328,16 +334,29 @@ async function fetchSyncHealth() {
     const r = await fetch(REPO_API, { headers: { accept: 'application/vnd.github+json' } });
     if (!r.ok) return null;
     const j = await r.json();
-    const run = (j.workflow_runs || [])[0];
-    if (!run) return { ok: false, conclusion: null, ageMs: null, stale: true, reason: 'no sync runs yet' };
+    const runs = j.workflow_runs || [];
+    if (!runs.length) return { ok: false, conclusion: null, ageMs: null, stale: true, reason: 'no sync runs yet' };
+    const run = runs[0];
     const ageMs = Date.now() - new Date(run.updated_at || run.created_at).getTime();
+
+    // What the schedule actually does beats what the cron line asks for: take the median gap
+    // between the recent runs and only call the sync stale when it is well past that.
+    const starts = runs.map((x) => new Date(x.created_at).getTime()).filter(Number.isFinite).sort((a, b) => b - a);
+    const gaps = [];
+    for (let i = 1; i < starts.length; i++) gaps.push(starts[i - 1] - starts[i]);
+    gaps.sort((a, b) => a - b);
+    const medianGapMs = gaps.length ? gaps[Math.floor(gaps.length / 2)] : null;
+    const budgetMs = Math.max(SYNC_STALE_FLOOR_MS, medianGapMs ? medianGapMs * SYNC_STALE_FACTOR : 0);
+
     return {
       ok: run.conclusion === 'success',
       conclusion: run.conclusion,
       status: run.status,
       updatedAt: run.updated_at || run.created_at,
       ageMs,
-      stale: ageMs > SYNC_STALE_MS,
+      medianGapMs,
+      budgetMs,
+      stale: ageMs > budgetMs,
     };
   } catch {
     return null;
@@ -434,6 +453,9 @@ async function buildStats({ force = false } = {}) {
     prices: { map: prices.map, updatedAt: prices.updatedAt, stale: prices.stale, error: prices.error, ttlSeconds: PRICE_TTL_MS / 1000 },
     chain: { head: chain.head, error: chain.error },
     sync,
+    coverage: checkpoint && chain.head && Number.isFinite(Number(checkpoint.scannedTo))
+      ? { scannedTo: Number(checkpoint.scannedTo), head: chain.head, lagBlocks: Math.max(0, chain.head - Number(checkpoint.scannedTo)) }
+      : null,
     totals: { usd: totalUsd, usdThen: totalUsdThen, payments: payments.length, priced: priced.length, latest: payments.length ? payments[0].ts : null },
     perToken,
     payments,
@@ -614,6 +636,12 @@ function render(s) {
   renderLedger(s);
   renderLegend(s);
   $('#updatedNote').textContent = `${refreshLabel()} · CoinGecko + on-chain checkpoint · updated ${timeAgo(s.prices.updatedAt || s.generatedAt)}`;
+  const note = $('#checkpointNote');
+  if (note) {
+    note.textContent = s.coverage
+      ? `block ${s.coverage.scannedTo.toLocaleString('en-US')} · ${s.coverage.lagBlocks.toLocaleString('en-US')} blocks behind head ${s.coverage.head.toLocaleString('en-US')}`
+      : 'not available yet';
+  }
   startFlow(s.perToken, s.payments);
 }
 
@@ -848,10 +876,13 @@ async function load({ force = false, silent = false } = {}) {
     if (stats.degraded) {
       state.error = `Live on-chain feed unavailable — showing ${stats.source}.`;
       renderBanner();
-    } else if (stats.sync && (stats.sync.ok === false || stats.sync.stale)) {
-      state.error = stats.sync.ok === false
-        ? `Payment sync last run ${stats.sync.conclusion || 'did not finish'} — new payments may be missing.`
-        : `Payment sync last succeeded ${timeAgo(stats.sync.updatedAt)} — new payments may be missing.`;
+    } else if (stats.sync && stats.sync.ok === false) {
+      state.error = `Payment sync last run ${stats.sync.conclusion || 'did not finish'} — new payments may be missing.`;
+      renderBanner();
+    } else if (stats.sync && stats.sync.stale) {
+      const cadence = stats.sync.medianGapMs ? ` (it usually runs about every ${hoursText(stats.sync.medianGapMs)})` : '';
+      const behind = stats.coverage ? ` The checkpoint is ${stats.coverage.lagBlocks.toLocaleString('en-US')} blocks behind the chain.` : '';
+      state.error = `Payment sync last succeeded ${timeAgo(stats.sync.updatedAt)}${cadence} — later than usual, so new payments may be missing.${behind}`;
       renderBanner();
     } else if (stats.prices.stale) {
       state.error = `Live rates unavailable (${stats.prices.error}) — using the last cached snapshot.`;
