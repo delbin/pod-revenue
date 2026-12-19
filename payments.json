@@ -1,9 +1,17 @@
 {
-  "generatedAt": "2026-12-19T17:15:57Z",
+  "generatedAt": "2026-12-19T20:16:33Z",
   "endpoint": "0x0009b5e129cbc8d731ba23d99e876faf517c257d",
-  "scannedTo": 72550840,
+  "scannedTo": 72605040,
   "coverage": "indexer for blocks <= 53366534, chain scan after",
   "payments": [
+    {
+      "hash": "0x43360fea2c6fa7eaf9ccfbc7e65e57a9318be4618e606004951f49ab385d04b7",
+      "block": 72598985,
+      "payer": "0x8fceb603d3e7b55b31d2118e52eec74b841a7d55",
+      "tokenAddress": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "rawAmount": "14000000",
+      "ts": "2026-12-19T19:56:12Z"
+    },
     {
       "hash": "0xba1f3090e62bcde1c2d841be243c7341eb3b12057d8a6f366996ac44447bf819",
       "block": 71431913,
