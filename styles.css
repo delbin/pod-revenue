@@ -188,8 +188,11 @@ h1 {
 .card-sub { margin: 0; font-size: 12px; color: var(--muted); }
 .card-foot { margin-top: auto; padding-top: 12px; font-size: 11px; color: var(--dim); letter-spacing: 0.04em; }
 
-.rails { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
-.rail-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
+/* One shared column set (subgrid) so every row's track starts and ends in the same place,
+   whatever the symbol or amount length. */
+.rails { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 9px 8px; align-items: center; }
+.rails > .skel-row, .rails > .empty { grid-column: 1 / -1; }
+.rail-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
 .rail-tag {
   display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700;
   letter-spacing: 0.08em; text-transform: uppercase;
@@ -197,8 +200,9 @@ h1 {
 .rail-tag i { width: 7px; height: 7px; border-radius: 2px; background: currentColor; box-shadow: 0 0 8px currentColor; }
 .rail-bar { height: 4px; border-radius: 4px; background: rgba(122, 176, 255, 0.12); overflow: hidden; }
 .rail-bar span { display: block; height: 100%; border-radius: 4px; background: currentColor; box-shadow: 0 0 10px currentColor; transition: width 700ms cubic-bezier(0.22, 1, 0.36, 1); }
-.rail-usd { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
-.rail-amt { display: block; font-size: 10.5px; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; }
+.rail-num { min-width: 0; text-align: right; }
+.rail-usd { display: block; font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.rail-amt { display: block; font-size: 10.5px; color: var(--dim); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .skel-row { height: 18px; border-radius: 6px; background: linear-gradient(90deg, rgba(122,176,255,.08), rgba(122,176,255,.16), rgba(122,176,255,.08)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; list-style: none; }
 @keyframes shimmer { to { background-position: -200% 0; } }

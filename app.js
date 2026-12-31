@@ -9,8 +9,8 @@
 */
 
 const $ = (sel) => document.querySelector(sel);
+// Every displayed quantity is capped at two decimals; sub-cent amounts read "<0.01".
 const usdFmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const usdFmtSmall = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 const RAIL_COLOR = { POD: '#4d9dff', ETH: '#a78bfa', USDC: '#3d82f6', USDT: '#2aa985', VVV: '#ffc26b', xPOD: '#7c9cff' };
@@ -62,7 +62,7 @@ const state = { stats: null, error: null };
 
 /* ------------------------------- helpers ------------------------------- */
 
-const money = (v, small = false) => (v == null ? '—' : (small ? usdFmtSmall : usdFmt).format(v));
+const money = (v) => (v == null ? '—' : usdFmt.format(v));
 const round = (n, dp) => Math.round(n * 10 ** dp) / 10 ** dp;
 
 function shortAddr(a, front = 6, back = 4) {
@@ -95,7 +95,11 @@ const hoursText = (ms) => (ms >= 3_600_000 ? `${Math.round(ms / 3_600_000)}h` : 
 
 const refreshLabel = () => (REFRESH_MS >= 60_000 ? `every ${Math.round(REFRESH_MS / 60_000)} min` : `every ${Math.round(REFRESH_MS / 1000)}s`);
 
-const amountText = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 6 });
+const amountText = (v) => {
+  if (!Number.isFinite(v)) return '—';
+  if (v > 0 && v < 0.01) return '<0.01';
+  return v.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+};
 
 function animateNumber(el, to, formatter, duration = 850) {
   if (to == null) { el.textContent = '—'; return; }
@@ -495,7 +499,7 @@ function renderTickers(s) {
   host.innerHTML = `
     <span class="ticker live"><i class="dot"></i>LIVE</span>
     <span class="ticker">ETH <b>${eth == null ? '—' : money(eth)}</b></span>
-    ${secondary ? `<span class="ticker">${secondary.symbol} <b>${secondPrice == null ? '—' : usdFmtSmall.format(secondPrice)}</b></span>` : ''}`;
+    ${secondary ? `<span class="ticker">${secondary.symbol} <b>${secondPrice == null ? '—' : money(secondPrice)}</b></span>` : ''}`;
 }
 
 function renderTotal(s) {
@@ -528,7 +532,7 @@ function renderRails(s) {
     li.innerHTML = `
       <span class="rail-tag"><i></i>${t.symbol}</span>
       <span class="rail-bar"><span style="width:${pct}%"></span></span>
-      <span>
+      <span class="rail-num">
         <span class="rail-usd" style="color:${t.usd == null ? 'var(--muted)' : 'var(--text)'}">${t.usd == null ? 'unpriced' : usdPair(t.usd, t.usdThen)}</span>
         <span class="rail-amt">${amountText(t.amount)} ${t.symbol}${t.valuedAs ? ` · as ${t.valuedAs}` : ''}</span>
       </span>`;
@@ -541,7 +545,7 @@ function renderRates(s) {
   const host = $('#rates');
   host.innerHTML = s.perToken.slice(0, 5).map((t) => {
     const p = priceForToken(s, t);
-    return `<li><span class="rate-k">${t.symbol}</span><span class="rate-v">${p == null ? '<span class="muted-small">unpriced</span>' : (p < 1 ? usdFmtSmall.format(p) : money(p))}</span></li>`;
+    return `<li><span class="rate-k">${t.symbol}</span><span class="rate-v">${p == null ? '<span class="muted-small">unpriced</span>' : money(p)}</span></li>`;
   }).join('') || '<li><span class="rate-k">—</span><span class="rate-v">—</span></li>';
   $('#rateAge').textContent = s.prices.stale
     ? 'last good snapshot · live feed degraded'
@@ -593,7 +597,7 @@ function renderLedger(s) {
       <div class="cell">
         <span class="cell-k">Amount</span>
         <span class="amt">${p.amountLabel} <small>${p.token.symbol}</small></span>
-        <span class="method">rate ${p.price == null ? '—' : (p.price < 1 ? usdFmtSmall.format(p.price) : money(p.price))}${p.valuedAs ? ` · as ${p.valuedAs}` : ''}</span>
+        <span class="method">rate ${p.price == null ? '—' : money(p.price)}${p.valuedAs ? ` · as ${p.valuedAs}` : ''}</span>
       </div>
       <div class="cell">
         <span class="cell-k">USD value</span>
